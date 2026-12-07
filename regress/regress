@@ -35,6 +35,7 @@ use Regress::DB;
 use Regress::Block;
 use Regress::Run qw(repo_shas);
 use Regress::Util qw(now_ms run_workdir);
+use Regress::Wave;
 
 my $SELF        = abs_path($0);
 my $REGRESS_DIR = $FindBin::Bin;
@@ -166,6 +167,10 @@ sub run_one_inproc {
     # a make or smak running regress (see dispatch_parallel)
     delete local @ENV{ _make_env_keys() };
 
+    # waves the block's tests write register under its prefix (Regress::Wave)
+    my $wave_prefix = Regress::Wave::prefix($workdir, $b->{name});
+    local $ENV{SVCD_RUN_PREFIX} = $wave_prefix if Regress::Wave::enabled();
+
     my $t0 = now_ms();
     my $res = eval {
         Regress::Block::dispatch($b, filter => $filter, jobs => $jobs,
@@ -185,6 +190,9 @@ sub run_one_inproc {
     my $sum = $D->record_results($brid, $res->{results},
         exit_code => $res->{exit_code}, run_id => $run_id,
         block => $b->{name}, options => $options);
+    Regress::Wave::record(prefix => $wave_prefix, block => $b->{name},
+                          results => $res->{results}, summary => $sum, shas => repo_shas())
+        if Regress::Wave::enabled();
     my $dt = int((now_ms() - $t0) / 1000);
     printf "  %-26s %4d tests  %4dP %4dF %3dS %3dNI %3dXF %3dE  (%ds)\n",
         $b->{name}, $sum->{total}, $sum->{pass}, $sum->{fail}, $sum->{skip},
