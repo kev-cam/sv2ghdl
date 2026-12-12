@@ -353,6 +353,25 @@ def have_vacask_src() -> bool:
     return bool(src) and os.path.isdir(src)
 
 
+_VACASK_SVCD = []
+
+
+def have_vacask_svcd() -> bool:
+    """VACASK built with libsvcd: its banner says so, and its default rawfile="svcd" makes a
+    transient's rawfile from a Super-VCD store (a link into svcdfs, or a file at the end)."""
+    if not _VACASK_SVCD:
+        ok = False
+        if have_vacask():
+            try:
+                out = subprocess.run([vacask_bin(), "-h"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     text=True, timeout=60).stdout
+                ok = "Super-VCD" in out
+            except (OSError, subprocess.SubprocessError):
+                pass
+        _VACASK_SVCD.append(ok)
+    return _VACASK_SVCD[0]
+
+
 def have_vacask_rawread() -> bool:
     return (have_vacask_src() and os.path.isfile(os.path.join(vacask_src(), "python", "rawfile.py"))
             and have_numpy())
@@ -368,6 +387,8 @@ needs_cadnip = unittest.skipUnless(have_cadnip(), "needs VAMOS_CADNIP_VACASK and
 needs_pyms = unittest.skipUnless(have_pyms(), "needs Xyce with PyMS (Linux/WSL)")
 needs_cmc = unittest.skipUnless(have_cmc(), "needs VAMOS_CMC=1 and VAMOS_CMC_EXAMPLES")
 needs_vacask_src = unittest.skipUnless(have_vacask_src(), "needs VAMOS_VACASK_SRC (VACASK's source tree)")
+needs_vacask_svcd = unittest.skipUnless(have_vacask_svcd(),
+                                        "needs VACASK built with libsvcd (Super-VCD transient output)")
 needs_vacask_rawread = unittest.skipUnless(have_vacask_rawread(),
                                            "needs VAMOS_VACASK_SRC with python/rawfile.py, and numpy")
 

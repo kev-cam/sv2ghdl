@@ -770,6 +770,74 @@ def _ascii_rows(mm, lay: _Layout, cols: List[int], path: str, first: int = 0) ->
             yield tuple(vals[c] for c in cols)
 
 
+# -- Super-VCD stores ------------------------------------------------------------
+
+def store_of(raw: str) -> Optional[str]:
+    """The Super-VCD store a rawfile is made from, or None: X.svcd beside X.raw.  VACASK's
+    and Xyce's transients (built with libsvcd) write the store, and X.raw is a symbolic link
+    into svcdfs, which makes the rawfile from the store when it is read (or, without svcdfs,
+    the file itself, written from the store)."""
+    if not raw.endswith(".raw"):
+        return None
+    store = raw[:-4] + ".svcd"
+    return store if os.path.isdir(store) else None
+
+
+def move_raw(raw: str, dest: str) -> None:
+    """os.replace(raw, dest), the rawfile's Super-VCD store with it (dest's X.svcd, replacing
+    an older one): a link into svcdfs is made again for the store's new place (it names the
+    store's absolute path), one that is not is moved as it is.  OSError as os.replace."""
+    store = store_of(raw)
+    if store is None:
+        os.replace(raw, dest)
+        return
+    dstore = (dest[:-4] if dest.endswith(".raw") else dest) + ".svcd"
+    target = os.readlink(raw) if os.path.islink(raw) else None
+    old = os.path.realpath(store)[:-5] + ".raw"
+    _replace_store(store, dstore)
+    if target is not None and target.endswith(old):
+        mnt = target[:-len(old)]
+        tmp = dest + ".vamos-link"
+        if os.path.lexists(tmp):
+            os.remove(tmp)
+        os.symlink(mnt + os.path.realpath(dstore)[:-5] + ".raw", tmp)
+        os.replace(tmp, dest)
+        os.remove(raw)
+    else:
+        os.replace(raw, dest)
+
+
+def _replace_store(store: str, dstore: str) -> None:
+    """os.replace for a store: an older dstore (a directory, which os.replace does not replace
+    unless it is empty) is moved aside first and removed; a concurrent run that puts its own
+    there in between is moved aside in turn (the last one in stays)."""
+    for attempt in range(100):
+        aside = "%s.old.%d.%d" % (dstore, os.getpid(), attempt)
+        try:
+            os.rename(dstore, aside)
+        except FileNotFoundError:
+            aside = None
+        if aside is not None:
+            shutil.rmtree(aside, ignore_errors=True)
+        try:
+            os.replace(store, dstore)
+            return
+        except OSError as e:
+            if not os.path.lexists(dstore) or attempt == 99:
+                raise e
+
+
+def remove_raw(path: str) -> None:
+    """Remove a rawfile and its Super-VCD store (store_of); either may be gone already."""
+    store = store_of(path)
+    if store is not None:
+        shutil.rmtree(store, ignore_errors=True)
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
 # -- repair ---------------------------------------------------------------------
 
 def fix_scanned(path: str, plots: List[RawPlot]) -> bool:

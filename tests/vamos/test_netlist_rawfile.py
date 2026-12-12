@@ -311,6 +311,54 @@ class TestPointCount(TempDir):
                 read(p)
 
 
+class TestSvcdStore(TempDir):
+    """A rawfile made from a Super-VCD store (X.svcd beside X.raw; X.raw a link into svcdfs,
+    which names the store's absolute path, or a file): moved and removed with its store."""
+
+    def store(self, d, name):
+        os.makedirs(os.path.join(d, name + ".svcd"))
+        with open(os.path.join(d, name + ".svcd", "manifest"), "w") as fh:
+            fh.write("m\n")
+
+    def test_link_moves_with_its_store(self):
+        run_dir = os.path.join(self.tmp, "x.run.1")
+        os.makedirs(run_dir)
+        self.store(run_dir, "tran")
+        mnt = os.path.join(self.tmp, "mnt")
+        raw = os.path.join(run_dir, "tran.raw")
+        os.symlink(mnt + os.path.realpath(os.path.join(run_dir, "tran")) + ".raw", raw)
+        self.assertEqual(rawfile.store_of(raw), os.path.join(run_dir, "tran.svcd"))
+        dest = os.path.join(self.tmp, "out.raw")
+        self.store(self.tmp, "out")                          # an older run's store goes
+        rawfile.move_raw(raw, dest)
+        self.assertFalse(os.path.lexists(raw))
+        self.assertFalse(os.path.exists(os.path.join(run_dir, "tran.svcd")))
+        self.assertEqual(os.listdir(run_dir), [])
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp, "out.svcd", "manifest")))
+        self.assertEqual(os.readlink(dest), mnt + os.path.realpath(os.path.join(self.tmp, "out")) + ".raw")
+        rawfile.remove_raw(dest)
+        self.assertFalse(os.path.lexists(dest))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "out.svcd")))
+        rawfile.remove_raw(dest)                             # gone already: fine
+
+    def test_file_moves_with_its_store(self):
+        self.store(self.tmp, "a")
+        raw = os.path.join(self.tmp, "a.raw")
+        shutil.copy(fx("raw_xyce_tran.raw"), raw)
+        dest = os.path.join(self.tmp, "b.raw")
+        rawfile.move_raw(raw, dest)
+        self.assertFalse(os.path.exists(raw))
+        self.assertTrue(os.path.isdir(os.path.join(self.tmp, "b.svcd")))
+        self.assertEqual(len(read(dest).points), 37)
+
+    def test_no_store(self):
+        raw = os.path.join(self.tmp, "a.raw")
+        shutil.copy(fx("raw_xyce_tran.raw"), raw)
+        self.assertIsNone(rawfile.store_of(raw))
+        rawfile.move_raw(raw, os.path.join(self.tmp, "b.raw"))
+        self.assertEqual(sorted(os.listdir(self.tmp)), ["b.raw"])
+
+
 class _Regenerate(TempDir):
     """Run a fixture deck again and require its fresh output to read like the fixture."""
 

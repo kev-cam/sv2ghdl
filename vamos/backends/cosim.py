@@ -55,6 +55,7 @@ from vamos.job import Job
 # RawPlot, scan_raw and _fix_points moved to netlist/rawfile.py (RawPlot, scan, fix_scanned) and
 # are re-exported here under their old names (docs/VAMOS_SPECTRE_DESIGN.md §4.6)
 from vamos.netlist.rawfile import RawError, RawPlot  # noqa: F401
+from vamos.netlist.rawfile import move_raw, remove_raw
 from vamos.netlist.rawfile import fix_scanned as _fix_points, scan as scan_raw  # noqa: F401
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -186,6 +187,9 @@ class ChatterFilter:
 # Files the engines are known to write into the run directory.
 _ENGINE_FILES = (re.compile(r".*\.raw$"), re.compile(r".*__behavioral\.va$"),
                  re.compile(r".*\.va\.origin$"), re.compile(r".*\.osdi$"))
+# the Super-VCD store of an engine's rawfile (VACASK and Xyce transients: X.raw is made
+# from X.svcd), a directory
+_ENGINE_STORE = re.compile(r".*\.svcd$")
 
 
 class EndState:
@@ -422,12 +426,10 @@ def _publish_name(rt: Job, prefix: str) -> str:
 
 
 def _remove_published(path: str) -> None:
-    """Remove an older run's <prefix>.raw, so a failed run never leaves it behind.  One that
-    is already gone is fine: concurrent runs sharing the name remove it in any order."""
-    try:
-        os.remove(path)
-    except FileNotFoundError:
-        pass
+    """Remove an older run's <prefix>.raw (and its Super-VCD store, <prefix>.svcd), so a
+    failed run never leaves it behind.  One that is already gone is fine: concurrent runs
+    sharing the name remove it in any order."""
+    remove_raw(path)
 
 
 def _cleanup(run_dir: str, keep: bool, con: Console, failed: bool) -> None:
@@ -437,8 +439,10 @@ def _cleanup(run_dir: str, keep: bool, con: Console, failed: bool) -> None:
     leftovers = []
     for name in os.listdir(run_dir):
         path = os.path.join(run_dir, name)
-        if os.path.isfile(path) and any(p.match(name) for p in _ENGINE_FILES):
+        if (os.path.isfile(path) or os.path.islink(path)) and any(p.match(name) for p in _ENGINE_FILES):
             os.remove(path)
+        elif os.path.isdir(path) and not os.path.islink(path) and _ENGINE_STORE.match(name):
+            shutil.rmtree(path, ignore_errors=True)     # a rawfile's Super-VCD store
         else:
             leftovers.append(name)
     if leftovers:
@@ -583,7 +587,7 @@ def _publish(rec: dict, deck: str, engine: str, stop: float, run_fs: int, state:
                         % (last, want))
                 return False
             try:
-                os.replace(raw, published)
+                move_raw(raw, published)
             except OSError as e:
                 con.err("vamos: error: cannot publish the rawfile as %s: %s" % (published, e))
                 return False
