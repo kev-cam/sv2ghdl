@@ -62,7 +62,7 @@ from typing import Dict, List, Optional
 from unittest import mock
 
 from vamos_testlib import LINUX, TempDir, procs_under, reap  # noqa: F401
-from spectre_testlib import SPECTRE_FIXTURES, have_xyce, needs_pyms, needs_xyce  # noqa: E402
+from spectre_testlib import SPECTRE_FIXTURES, have_xyce, needs_pyms, needs_xyce, needs_xyce_svcd  # noqa: E402
 
 from vamos.banner import Banner  # noqa: E402
 from vamos.netlist import ir, plan as PL, rawfile, signals as SG, spectre, xyce  # noqa: E402
@@ -1814,13 +1814,31 @@ op1 dc
 
     @needs_pyms
     def test_a_tran_failing_part_way_among_good_analyses(self):
+        with mock.patch.dict(os.environ, {"SVCD_RAW": "binary"}):
+            self.tran_failing_part_way(svcd=False)
+
+    @needs_xyce_svcd
+    def test_a_tran_failing_part_way_svcd(self):
+        """Xyce's Super-VCD output: the print file holds the points before the failure, its count
+        filled in; the exit status still fails the analysis [E66]."""
+        with mock.patch.dict(os.environ):
+            os.environ.pop("SVCD_RAW", None)
+            self.tran_failing_part_way(svcd=True)
+
+    def tran_failing_part_way(self, svcd: bool) -> None:
         write_deck(self.tmp, "nanc.va", NANC_VA)
         ch = Chain(write_deck(self.tmp, "deck.scs", NAN_HEAD + "op1 dc\ntr1 tran stop=3u\nop2 dc\n"))
         er, log, run_dir = run_chain(self, ch)
         self.assertEqual(er.rc, 1, log + "\n".join(er.log))
         self.assertEqual(er.status, {"vamos_a1": "ok", "vamos_a2": "failed", "vamos_a3": "ok"})
         plots = rawfile.scan(er.files["vamos_a2"])
-        self.assertEqual([(p.declared, p.n) for p in plots], [(None, 0)])  # header only [E66]
+        if svcd:
+            self.assertEqual(len(plots), 1)
+            self.assertGreater(plots[0].n, 0)
+            self.assertEqual(plots[0].declared, plots[0].n)                     # [E66]
+            self.assertLess(plots[0].last, 3e-6)
+        else:
+            self.assertEqual([(p.declared, p.n) for p in plots], [(None, 0)])  # header only [E66]
         self.assertIn("analysis `tr1' failed in Xyce (exit status 1", log)
         self.assertTrue(os.path.isfile(os.path.join(run_dir, "nanc.va")))   # beside the decks [E104]
         with open(os.path.join(run_dir, "vamos_a1.cir")) as fh:
@@ -2013,7 +2031,15 @@ class TestRunXyceSignals(PymsCache):
             signal.signal(s, h)
         super().tearDown()
 
-    def interrupted(self, sig: int) -> None:
+    def interrupted(self, sig: int, svcd: bool = False) -> None:
+        with mock.patch.dict(os.environ):
+            if svcd:
+                os.environ.pop("SVCD_RAW", None)
+            else:
+                os.environ["SVCD_RAW"] = "binary"
+            self._interrupted(sig, svcd)
+
+    def _interrupted(self, sig: int, svcd: bool) -> None:
         ch = Chain(write_deck(self.tmp, "deck.scs", LONG % "0.5"))
         run_dir = os.path.join(self.tmp, "run")
         os.makedirs(run_dir)
@@ -2028,7 +2054,10 @@ class TestRunXyceSignals(PymsCache):
         self.assertEqual(er.status, {"vamos_a1": "ok", "vamos_a2": "interrupted"})   # op2 never ran
         plots = rawfile.scan(er.files["vamos_a2"])
         self.assertEqual(len(plots), 1)
-        self.assertIsNone(plots[0].declared)                              # readable after a signal [E72]
+        if svcd:                                                          # the count filled in [E72]
+            self.assertEqual(plots[0].declared, plots[0].n)
+        else:
+            self.assertIsNone(plots[0].declared)                          # readable after a signal [E72]
         self.assertGreater(plots[0].n, 10)
         self.assertLess(plots[0].last, 0.5)
         self.assertEqual(len(rawfile.read(er.files["vamos_a2"]).points), plots[0].n)
@@ -2047,6 +2076,14 @@ class TestRunXyceSignals(PymsCache):
 
     def test_sigint(self):
         self.interrupted(signal.SIGINT)
+
+    @needs_xyce_svcd
+    def test_sigterm_svcd(self):
+        self.interrupted(signal.SIGTERM, svcd=True)
+
+    @needs_xyce_svcd
+    def test_sigint_svcd(self):
+        self.interrupted(signal.SIGINT, svcd=True)
 
     def test_an_interrupted_noise_prn_is_converted(self):
         """§14 q.26, measured 2026-10-16: after SIGTERM Xyce's noise .prn holds complete rows (each

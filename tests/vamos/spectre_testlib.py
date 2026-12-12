@@ -372,6 +372,26 @@ def have_vacask_svcd() -> bool:
     return _VACASK_SVCD[0]
 
 
+_XYCE_SVCD = []
+
+
+def have_xyce_svcd() -> bool:
+    """Xyce built with libsvcd: -capabilities says so, and a transient that is not stepped writes
+    its raw file from a Super-VCD store (a link into svcdfs, or a file at the end); SVCD_RAW=binary
+    turns that off."""
+    if not _XYCE_SVCD:
+        ok = False
+        if have_xyce():
+            try:
+                out = subprocess.run([xyce_bin(), "-capabilities"], stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True, timeout=60, env=xyce_env()).stdout
+                ok = "Super-VCD" in out
+            except (OSError, subprocess.SubprocessError):
+                pass
+        _XYCE_SVCD.append(ok)
+    return _XYCE_SVCD[0]
+
+
 def have_vacask_rawread() -> bool:
     return (have_vacask_src() and os.path.isfile(os.path.join(vacask_src(), "python", "rawfile.py"))
             and have_numpy())
@@ -389,6 +409,8 @@ needs_cmc = unittest.skipUnless(have_cmc(), "needs VAMOS_CMC=1 and VAMOS_CMC_EXA
 needs_vacask_src = unittest.skipUnless(have_vacask_src(), "needs VAMOS_VACASK_SRC (VACASK's source tree)")
 needs_vacask_svcd = unittest.skipUnless(have_vacask_svcd(),
                                         "needs VACASK built with libsvcd (Super-VCD transient output)")
+needs_xyce_svcd = unittest.skipUnless(have_xyce_svcd(),
+                                      "needs Xyce built with libsvcd (Super-VCD transient output)")
 needs_vacask_rawread = unittest.skipUnless(have_vacask_rawread(),
                                            "needs VAMOS_VACASK_SRC with python/rawfile.py, and numpy")
 
@@ -430,6 +452,8 @@ GATES: Dict[str, Tuple[Callable[[], bool], str]] = {
     "needs_cmc": (have_cmc, "needs VAMOS_CMC=1 and VAMOS_CMC_EXAMPLES"),
     "needs_vacask_src": (have_vacask_src, "needs VAMOS_VACASK_SRC (VACASK's source tree)"),
     "needs_vacask_rawread": (have_vacask_rawread, "needs VAMOS_VACASK_SRC with python/rawfile.py, and numpy"),
+    "needs_vacask_svcd": (have_vacask_svcd, "needs VACASK built with libsvcd (Super-VCD transient output)"),
+    "needs_xyce_svcd": (have_xyce_svcd, "needs Xyce built with libsvcd (Super-VCD transient output)"),
     "needs_openvaf": (have_openvaf, "needs openvaf-r (Linux/WSL)"),
     "needs_flow": (have_flow, FLOW_REASON),
 }

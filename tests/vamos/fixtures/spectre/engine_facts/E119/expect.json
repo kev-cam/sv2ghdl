@@ -1,12 +1,13 @@
 {
  "row": "E119",
  "experiment": "VACASK on constructs of the T2 decks (e2e 11, 25 and 29, phase 2), with Xyce's answer where the row gives one: a negative resistor; a sweep of a parameter the Verilog-A module does not declare; a vccs negative conductance kicked by a pulse; a model card naming a module whose Verilog-A name has upper-case letters; the tran ic forcing of e2e 25",
- "result": "a negative resistor: \"Instance 'R1': parameter 'r' is out of bounds.\" and \"Initial circuit setup failed.\", rc 1 (vamos exit 2), where Xyce takes r < 0 (V(OUT) = 2); a sweep of a parameter the module does not declare: \"Sweep 'sw1': parameter 'foo' of instance 'X1' not found.\", \"Failed to bind sweep parameters.\", rc 0 (status 1), the analyses around it run; the kicked negative conductance: \"Timestep too small. Transient analysis aborted.\", rc 0 and a truncated rawfile (No. Points: blank, last time before stop), while Xyce exits 1 (\"Time step too small near step number\") with a partial print file; openvaf-r names its OSDI modules in lower case: `model m__va MixRes` is \"Device 'MixRes' not found.\", rc 1, `mixres` works (runme.sim writes psp103va); the tran ic forcing gives Mid(0) = 0.300003 for ic 0.3 (Xyce 0.3)",
+ "result": "a negative resistor: \"Instance 'R1': parameter 'r' is out of bounds.\" and \"Initial circuit setup failed.\", rc 1 (vamos exit 2), where Xyce takes r < 0 (V(OUT) = 2); a sweep of a parameter the module does not declare: \"Sweep 'sw1': parameter 'foo' of instance 'X1' not found.\", \"Failed to bind sweep parameters.\", rc 0 (status 1), the analyses around it run; the kicked negative conductance: \"Timestep too small. Transient analysis aborted.\", rc 0 and a truncated rawfile (No. Points: blank, last time before stop), while Xyce exits 1 (\"Time step too small near step number\") with a partial print file; openvaf-r names its OSDI modules in lower case: `model m__va MixRes` is \"Device 'MixRes' not found.\", rc 1, `mixres` works (runme.sim writes psp103va); the tran ic forcing gives Mid(0) = 0.300003 for ic 0.3 (Xyce 0.3); with Xyce's Super-VCD output (a transient that is not stepped, in a Xyce built with libsvcd; SVCD_RAW=binary turns it off, which the binary runs set) the print file is a link into svcdfs and holds every point written before the failure, its No. Points: filled in (fix_points changes nothing); the exit status still says the analysis failed",
  "rules": [
   "§7.1 Failures: VACASK's setup failure is exit 1 (vamos status 2); a bind failure is rc 0 with the analysis missing (status 1); an aborted tran leaves a rawfile that ends before stop, which check_step fails",
   "§7.2: Xyce's failed tran is exit 1 with a partial print file",
   "§4.5 item 12: a Verilog-A module's name is printed lower-cased on VACASK (OSDI's name)",
-  "§5.5 / e2e 25: the tran ic on VACASK starts the node within 1e-5 of the ic, not at it"
+  "§5.5 / e2e 25: the tran ic on VACASK starts the node within 1e-5 of the ic, not at it",
+  "§7.2 Failures: a Xyce with Super-VCD output leaves a failed tran's print file complete as far as it got; the exit status, not a blank No. Points:, says it failed"
  ],
  "runs": [
   {
@@ -116,6 +117,31 @@
      "min_points": 100,
      "max_last_time": 0.001
     }
+   ],
+   "env": {
+    "SVCD_RAW": "binary"
+   }
+  },
+  {
+   "name": "xyce_kicked_negative_conductance-svcd",
+   "tool": "xyce",
+   "deck": "kick.cir",
+   "status": 1,
+   "output": {
+    "contains": [
+     "Time step too small near step number"
+    ]
+   },
+   "checks": [
+    {
+     "raw": "kick.raw",
+     "min_points": 100,
+     "max_last_time": 0.001,
+     "fix_points": false
+    }
+   ],
+   "gates": [
+    "needs_xyce_svcd"
    ]
   },
   {
