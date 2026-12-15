@@ -18,8 +18,10 @@ use Regress::DB;
 
 # which blocks to run when gating each repo (everything that exercises it)
 our %REPO_BLOCKS = (
-    iverilog => [qw(ivtest/iverilog sv-tests/iverilog ivtest/nvc-vhdl ivtest/iverilog-nvc)],
-    nvc      => [qw(nvc/regr nvc/unit ivtest/nvc-vhdl ivtest/iverilog-nvc)],
+    iverilog => [qw(ivtest/iverilog sv-tests/iverilog ivtest/nvc-vhdl ivtest/iverilog-nvc
+                    ieee1800/iverilog ieee1800/iverilog-nvc)],
+    nvc      => [qw(nvc/regr nvc/unit ivtest/nvc-vhdl ivtest/iverilog-nvc
+                    ieee1800/iverilog-nvc)],
     xyce     => [qw(xyce/regr xyce/ihp-pdk xyce/pyms)],
     VACASK   => [qw(vamos/unit vamos/cosim-vacask)],
 );

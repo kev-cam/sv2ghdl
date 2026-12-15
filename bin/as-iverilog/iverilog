@@ -1,0 +1,6 @@
+#!/bin/sh
+# Present iverilog-sv2ghdl under the name `iverilog` for tools that call the
+# simulator by that name or find `vvp` beside `iverilog` (test1800, the
+# ieee1800 suite's runner). Not a symlink: the wrapper finds its helpers
+# relative to its own path.
+exec "$(dirname "$0")/../iverilog-sv2ghdl" "$@"

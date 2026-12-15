@@ -22,6 +22,8 @@ sub repo_shas {
         smak     => "$root/smak",
         rtlmeter => "$root/rtlmeter",
     );
+    # pinned upstream suites that may live outside the src root
+    if (my $d = Regress::Tools::ieee1800_dir()) { $repo_dir{'IEEE1800-2023-tests'} = $d }
     for my $repo (sort keys %repo_dir) {
         my $dir = $repo_dir{$repo};
         next unless -d "$dir/.git";

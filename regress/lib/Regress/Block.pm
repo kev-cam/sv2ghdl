@@ -29,6 +29,7 @@ use Regress::Adapter::Ltz;
 use Regress::Adapter::Qspice;
 use Regress::Adapter::Hazard3;
 use Regress::Adapter::Vamos;
+use Regress::Adapter::Ieee1800;
 
 my %ADAPTER = (
     ivtest      => 'Regress::Adapter::Ivtest',
@@ -42,6 +43,7 @@ my %ADAPTER = (
     qspice      => 'Regress::Adapter::Qspice',
     vamos       => 'Regress::Adapter::Vamos',
     hazard3     => 'Regress::Adapter::Hazard3',
+    ieee1800    => 'Regress::Adapter::Ieee1800',
 );
 
 # ---- engines -------------------------------------------------------------
@@ -210,6 +212,26 @@ my @BLOCKS = (
     { name => 'sv-tests/iverilog',   suite => 'sv-tests', engine => 'iverilog',
       params => { runner => 'Icarus' },
       ready  => sub { iverilog_bin() ? 1 : 0 } },
+
+    # IEEE 1800-2023 conformance tests (github.com/andy-thomason/
+    # IEEE1800-2023-tests, pinned in tests/ieee1800/UPSTREAM; cloned and its
+    # runner test1800 built on first use): 1478 self-checking tests, one per
+    # requirement of the standard, run by test1800. --filter takes
+    # comma-separated substrings of test names or section numbers.
+    { name => 'ieee1800/verilator',  suite => 'ieee1800', engine => 'verilator',
+      params => { tool => 'verilator' },
+      ready  => sub { verilator_bin() && Regress::Adapter::Ieee1800::ready() ? 1 : 0 } },
+
+    { name => 'ieee1800/iverilog',   suite => 'ieee1800', engine => 'iverilog',
+      params => { tool => 'iverilog' },
+      ready  => sub { iverilog_bin() && Regress::Adapter::Ieee1800::ready() ? 1 : 0 } },
+
+    # nvc through the iverilog shim (iverilog-sv2ghdl -> nvc, vvp-sv2ghdl),
+    # presented to test1800 as iverilog + vvp by bin/as-iverilog.
+    { name => 'ieee1800/iverilog-nvc', suite => 'ieee1800', engine => 'nvc-iv-shim',
+      params => { tool => 'iverilog-nvc' },
+      ready  => sub { nvc_bin() && iverilog_bin() && shim_bin('iverilog-sv2ghdl')
+                      && Regress::Adapter::Ieee1800::ready() ? 1 : 0 } },
 
     { name => 'rtlmeter/verilator',  suite => 'rtlmeter', engine => 'verilator',
       params => { cases => 'VeeR-EH1:default:hello' },

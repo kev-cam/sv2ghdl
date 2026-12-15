@@ -1,0 +1,6 @@
+# The IEEE 1800-2023 conformance tests the ieee1800 suite runs, pinned. Read
+# by setup.sh and regress's Ieee1800 adapter (KEY=VALUE).
+UPSTREAM_URL=https://github.com/andy-thomason/IEEE1800-2023-tests
+UPSTREAM_COMMIT=bb51787923dea89169267490f66206646ff1b275
+# The directory name setup.sh clones into (under <src root> or $HOME).
+UPSTREAM_DIRNAME=IEEE1800-2023-tests

@@ -30,13 +30,15 @@ GROUPS = {
     "everything":  [],
     "all":         [],
     # iverilog-driven: native Icarus over ivtest + the sv-tests corpus
-    "iverilog":    ["ivtest/iverilog", "sv-tests/iverilog"],
+    "iverilog":    ["ivtest/iverilog", "sv-tests/iverilog", "ieee1800/iverilog"],
     # nvc as a VHDL simulator: its own regression + the VHDL/shim paths
-    "nvc":         ["nvc/regr", "nvc/unit", "ivtest/nvc-vhdl", "ivtest/iverilog-nvc"],
+    "nvc":         ["nvc/regr", "nvc/unit", "ivtest/nvc-vhdl", "ivtest/iverilog-nvc",
+                    "ieee1800/iverilog-nvc"],
     # just the VHDL-via-nvc tests
     "vhdl":        ["ivtest/nvc-vhdl", "nvc/regr"],
     # verilator native + RTLMeter (incl. the nvc-via-verilator shim)
-    "verilator":   ["sv-tests/verilator", "rtlmeter/verilator", "rtlmeter/verilator-nvc"],
+    "verilator":   ["sv-tests/verilator", "ieee1800/verilator", "rtlmeter/verilator",
+                    "rtlmeter/verilator-nvc"],
     # whole-corpus groupings
     "svtests":     ["sv-tests/verilator", "sv-tests/iverilog"],
     "ivtest":      ["ivtest/iverilog", "ivtest/iverilog-nvc",
@@ -46,6 +48,8 @@ GROUPS = {
     # the Verijit Hazard3 Mandelbrot test case on every engine (tests/hazard3_mandelbrot;
     # its opt-in 1024x1024 benchmark is the block hazard3/bench-verilator)
     "hazard3":     ["hazard3/verilator", "hazard3/iverilog", "hazard3/vamos"],
+    # the IEEE 1800-2023 conformance tests (tests/ieee1800) on every engine
+    "ieee1800":    ["ieee1800/verilator", "ieee1800/iverilog", "ieee1800/iverilog-nvc"],
 }
 ALIASES = {"icarus": "iverilog", "vl": "verilator", "sv-tests": "svtests"}
 

@@ -254,6 +254,7 @@ the simulators; everything runs against <b>build-area</b> tool binaries
 <tr><td>ivtest/iverilog-steve</td><td class=l>ivtest under upstream Icarus (A/B reference)</td></tr>
 <tr><td>nvc/regr, nvc/unit</td><td class=l>nvc's own functional regression + C unit tests</td></tr>
 <tr><td>sv-tests/verilator, sv-tests/iverilog</td><td class=l>the CHIPS-Alliance sv-tests corpus under verilator / Icarus</td></tr>
+<tr><td>ieee1800/verilator, ieee1800/iverilog, ieee1800/iverilog-nvc</td><td class=l>the IEEE 1800-2023 conformance tests (IEEE1800-2023-tests, run by its test1800) under verilator / Icarus / nvc via the iverilog shim; a failure's log is test1800's reproducer</td></tr>
 <tr><td>rtlmeter/verilator, rtlmeter/verilator-nvc</td><td class=l>RTLMeter designs under verilator / the verilator-sv2ghdl shim (heavy; run scoped)</td></tr>
 <tr><td>hazard3/verilator, hazard3/iverilog, hazard3/vamos</td><td class=l>the Verijit Hazard3 Mandelbrot test case: a RISC-V SoC's TOHOST output vs a native golden, one test per variant (tests/hazard3_mandelbrot)</td></tr>
 <tr><td>hazard3/bench-verilator</td><td class=l>opt-in (runs only when named): upstream's 1024x1024 benchmark under Verilator, ~21 min</td></tr>
@@ -522,8 +523,9 @@ sub page_block {
 # roots that /file may serve: harness logs + the suites' test-source trees.
 sub _serve_roots {
     my $r = src_root();
+    my $ieee = Regress::Tools::ieee1800_dir();
     return ("$REGRESS_DIR/out", "$r/iverilog/ivtest", "$r/nvc/test",
-            "$r/sv-tests/tests");
+            "$r/sv-tests/tests", ($ieee ? "$ieee/tests" : ()));
 }
 
 # serve a captured log/result/source file, but only if it resolves under one
@@ -559,6 +561,9 @@ sub source_paths {
         my $p = "$r/sv-tests/tests/$test";
         $p .= '.sv' unless $p =~ /\.sv$/;
         push @cand, $p;
+    } elsif ($block =~ m{^ieee1800/}) {
+        my $ieee = Regress::Tools::ieee1800_dir();
+        push @cand, "$ieee/tests/$test.sv" if $ieee;
     }
     return [ grep { -f $_ } @cand ];
 }

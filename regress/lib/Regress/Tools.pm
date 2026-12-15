@@ -21,6 +21,7 @@ our @EXPORT_OK = qw(
     qspice_dir qspice_sim_bin qspice_qux_bin qspice2xyce_bin qspice_tests_dir
     vamos_vcs_bin python3_bin vamos_tests_dir vacask_build_dir
     hazard3_suite_dir hazard3_mandelbrot_dir hazard3_bench_cxx
+    ieee1800_suite_dir ieee1800_dir test1800_bin
 );
 
 # Root that holds the sibling source/build trees (nvc, nvc-build, iverilog, ...)
@@ -349,6 +350,36 @@ sub hazard3_mandelbrot_dir {
           : (src_root() . "/$name", ($ENV{HOME} ? "$ENV{HOME}/$name" : ()));
     for my $d (@c) { return $d if -f "$d/soc.tmpl.v" && -d "$d/Hazard3/hdl" }
     return undef;
+}
+
+# tests/ieee1800: the pin (UPSTREAM) and setup.sh of the ieee1800 suite.
+sub ieee1800_suite_dir {
+    return $ENV{IEEE1800_SUITE_DIR} if $ENV{IEEE1800_SUITE_DIR};
+    require File::Basename;
+    require Cwd;
+    my $lib = File::Basename::dirname(Cwd::abs_path(__FILE__));   # regress/lib/Regress
+    my $d = Cwd::abs_path("$lib/../../../tests/ieee1800");
+    return (defined $d && -d $d) ? $d : undef;
+}
+
+# Checkout of IEEE1800-2023-tests (the ieee1800 suite's tests and its runner,
+# test1800). $IEEE1800_TESTS_DIR (when set, the only place looked at) ->
+# <src root>/IEEE1800-2023-tests -> the same under $HOME (the src root may
+# not be writable). tests/ieee1800/setup.sh clones it into the first of those
+# it can write to.
+sub ieee1800_dir {
+    my $name = 'IEEE1800-2023-tests';
+    my @c = (defined $ENV{IEEE1800_TESTS_DIR} && length $ENV{IEEE1800_TESTS_DIR})
+          ? ($ENV{IEEE1800_TESTS_DIR})
+          : (src_root() . "/$name", ($ENV{HOME} ? "$ENV{HOME}/$name" : ()));
+    for my $d (@c) { return $d if -d "$d/tests" && -f "$d/Cargo.toml" }
+    return undef;
+}
+
+# The checkout's built runner, or undef.
+sub test1800_bin {
+    my $d = ieee1800_dir() or return undef;
+    return _first_exe("$d/target/release/test1800");
 }
 
 # C++ compiler for the hazard3 benchmark build (upstream's Makefile verilates
