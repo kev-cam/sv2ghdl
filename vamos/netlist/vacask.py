@@ -1617,8 +1617,9 @@ class _Deck:
         card = _fresh("%s__va" % self.ename(inst.name), self.taken)
         self.va_cards[id(inst)] = card               # a sweep or alter of its parameters targets it (R-plan-4)
         params = self.plist(inst, element="y", scope=scope)
-        if self.spectre:
-            module = module.lower()                     # openvaf-r's OSDI module names are lower case (phase 2)
+        # VACASK knows a compiled module by its name in lower case, whatever the
+        # dialect of the netlist: `module PSP103VA` is the device psp103va.
+        module = module.lower()
         self.body.append("%smodel %s %s%s" % (indent, self.qd(card), self.qd(module), "".join(" " + p for p in params)))
         self.line(indent, inst, inst.nodes, self.qd(card), self.mf(inst, scope))
 

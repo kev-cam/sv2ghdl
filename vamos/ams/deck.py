@@ -1133,8 +1133,12 @@ def _compile_va(ctx: _Ctx, dk: ir.Netlist, daidir: str) -> List[str]:
         va = os.path.join(vdir, "%d_%s.va" % (k, stem))
         osdi = os.path.join(vdir, "%d_%s.osdi" % (k, stem))
         shutil.copyfile(src, va)
+        # The copy is compiled, so a file the source `include`s by a relative name
+        # (a model split over several files, as PSP 103 is) is looked for beside
+        # the original as well.
+        srcdir = os.path.dirname(os.path.abspath(src))
         try:
-            r = subprocess.run([ov, va, "-o", osdi], cwd=os.path.dirname(src), stdout=subprocess.PIPE,
+            r = subprocess.run([ov, "-I", srcdir, va, "-o", osdi], cwd=srcdir, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, universal_newlines=True, errors="replace")
         except OSError as exc:
             via = " (VAMOS_OPENVAF)" if os.environ.get("VAMOS_OPENVAF") == ov else ""

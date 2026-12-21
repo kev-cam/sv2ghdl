@@ -110,11 +110,11 @@ keys vamos ignores are each a warning, or a note where ignoring them leaves the 
   the port (§5.4);
 - digital time precision coarser than 1 ms (§1.2);
 - a `.global`-named subckt port bound to a different net;
-- UCLI `ace` commands; `.alter`, `.data`, `.if`, Monte Carlo; `.measure` (warning: ignored); analyses other
+- UCLI `ace` commands; `.alter`, `.data`, Monte Carlo; `.measure` (warning: ignored); analyses other
   than the first `.tran` (warning: ignored);
 - FSDB, WDF and tr0 output (note: a rawfile is written instead); `-ad_runopt` (note);
 - HSPICE model levels with no faithful target (§4.3.6), `.option dcap=3` (§4.3.5), `.option scalm≠1`,
-  `geoshrink≠1` and `aspec` (other than 0), `.if` binning; a K-coupled inductor whose inductance is on a
+  `geoshrink≠1` and `aspec` (other than 0); a K-coupled inductor whose inductance is on a
   model card, or whose card has TC1/TC2 (§4.3.7); an R card's wire capacitance (HSPICE's CRC model) and
   `SHRINK≠1` (§4.3.6);
 - a net name containing `.`, and a net named `<x>:<node>` after an internal node of an X instance `x` in
@@ -905,8 +905,16 @@ warned); any dialect other than `hspice` and `spice` raises `NoteError`.
   `.tran`, `.op`, `.dc`, `.ac` (the three recorded, for deck.py's warning), `.print`/`.probe`,
   `.ic`/`.dcvolt`, `.nodeset`, `.hdl`, `.title`, `.end`; `.protect`/`.unprotect` ignored; `.width`,
   `.graph`, `.plot`, `.save`, `.biaschk`, `.dellib`: note, ignored; `.measure` and other analyses (`.noise`,
-  `.four`, …): warning, not recorded; `.alter .data .if .connect .load .vec .stim .malias .alias .del` and
+  `.four`, …): warning, not recorded; `.alter .data .connect .load .vec .stim .malias .alias .del` and
   unknown dot-commands: error.
+- `.if (cond)` / `.elseif (cond)` / `.else` / `.endif` around element lines, at top level or in a `.subckt`,
+  nested: an `ir.Cond` in the body (VACASK's `@if` blocks; the taken branch per instance path on Xyce). Only
+  N, X, M, D, Q, J, R, C and L elements may be conditional (a source or a controlled source, or any
+  dot-command, inside `.if` is an error); a conditional element may share its name with one of another
+  branch. An N element (ngspice's letter for a Verilog-A device) names a `.hdl` module or a `.model` card of
+  one, like an X line that does. With these the device wrappers of a PDK written for ngspice are read as
+  shipped (IHP SG13G2's `sg13_lv_nmos`: the card inside the wrapper, one of several N lines picked by the
+  wrapper's parameters), given `.hdl` lines for the Verilog-A models ngspice preloads.
 - `.tran` follows HSPICE: `tincr1 tstop1 [tincr2 tstop2 …] [tstart] [START=t] [UIC]`; further pairs are
   later intervals, and the run goes to the last tstop with the first increment (a note when there are
   several); a SPICE3-style `tstart tmax` tail is an error with a hint. Its maximum step: §4.3.5.

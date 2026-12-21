@@ -168,8 +168,27 @@ X         nodes... subckt [params:] p=v... [m=]: kind 'x', params = overrides
           a .model card of such a module gives the same, with the card's
           parameters merged under the instance's (the emitters write one card
           per Verilog-A instance).
+  N       an N element (ngspice's letter for a Verilog-A device): nodes, then
+          a .hdl Verilog-A module or a .model card of one, then parameters;
+          kind 'y' as for an X line that names one.  The PDK libraries written
+          for ngspice use it (IHP SG13G2's device wrappers).
 OFF and IC= on devices are ignored with a warning.  Any other element letter
 (HSPICE B S W P T U ...) is unsupported.
+
+Conditional elements
+--------------------
+.if (cond) / .elseif (cond) / .else / .endif around element lines, at top
+level or in a .subckt, nested freely: an ir.Cond in the body, whose branches
+hold the instances (the emitters print VACASK's @if blocks and resolve the
+taken branch per instance path for Xyce, as for a Spectre `if`).  A condition
+is an expression of the parameters in scope.  Only N, X, M, D, Q, J, R, C and
+L elements may be conditional: a source or a controlled source inside .if is
+an error, and so is any dot-command (.model, .param, .subckt, .include).  A
+conditional element is not in its scope's name table: it may share its name
+with an element of another branch (a wrapper that picks one of several
+device lines by its parameters writes them so), but not with an element of
+its own branch or an unconditional one.  Inside a Spectre file's SPICE region
+.if stays an error.
 
 Models (§4.3.6, the parse side)
 -------------------------------
@@ -239,7 +258,7 @@ are ignored); other analyses (.noise .four ...): warning, not recorded.  .print/
 every node; other output functions are ignored with a warning.  .ic,
 .dcvolt and .nodeset v(n)=value: evaluated floats.  .temp: Netlist.temp
 (several values: the first, warning).  .hdl "f.va": Netlist.hdl.  .measure:
-warning, ignored.  .alter .data .if .connect .load .vec .stim .malias .alias
+warning, ignored.  .alter .data .connect .load .vec .stim .malias .alias
 .del and unknown dot-commands: error.  .protect/.unprotect: ignored.
 
 Libraries: deferred errors
@@ -265,8 +284,8 @@ from typing import Callable, Dict, List, Mapping, Optional, Protocol, Sequence, 
 
 from vamos.netlist import expr as E
 from vamos.netlist.expr_ast import Binary, Call, Expr, Name, Num, Str, Ternary
-from vamos.netlist.ir import (MODEL_KINDS, Analysis, Instance, Item, Model, Netlist, Param, ParseOpts,
-                              Source, Subckt, VaModule, flat_items)
+from vamos.netlist.ir import (MODEL_KINDS, Analysis, Cond, Instance, Item, Model, Netlist, Param,
+                              ParseOpts, Source, Subckt, VaModule, flat_items)
 from vamos.notes import ERROR, NOTE, WARNING, Note, NoteError, error, note, warning
 
 GROUND_ALIASES = ("0", "gnd", "gnd!", "ground")
@@ -751,6 +770,8 @@ class _Scope:
         self.deferred: List[Note] = []
         self.sources: List[Tuple[Instance, str, List[Expr], Dict[str, Expr]]] = []
         self.sorted_params: List[Param] = []
+        self.cond_depth = 0                 # open .if blocks while the statements are read
+        self.cond_names: Set[str] = set()   # names of conditional elements (not in insts)
 
     def chain(self):
         """This scope, then each enclosing one up to the top level."""
@@ -808,8 +829,22 @@ _LETTERS_BAD = {
     "s": "an S-parameter element (HSPICE S)", "w": "a W-element transmission line",
     "p": "a port element (HSPICE P)", "t": "a lossless transmission line (T)",
     "u": "a lossy transmission line (U)", "o": "a lossy transmission line (O)",
-    "y": "a Y element", "a": "an A element", "n": "an N element", "z": "a Z element",
+    "y": "a Y element", "a": "an A element", "z": "a Z element",
 }
+
+# Elements that may be inside .if: those no later pass of this parser looks up by name
+# (sources and controlled sources are resolved, checked and dropped by name).
+_COND_KINDS = frozenset(("y", "x", "m", "d", "q", "j", "r", "c", "l"))
+
+
+class _CondMark:
+    """.if / .elseif / .else / .endif in a scope's items, in source order."""
+    __slots__ = ("kw", "stmt")
+
+    def __init__(self, kw: str, stmt: "_Stmt"):
+        self.kw = kw
+        self.stmt = stmt
+
 
 _OPT_OUTPUT = frozenset((
     "post", "probe", "ingold", "measout", "list", "node", "nomod", "acct", "opts", "brief",
@@ -1087,6 +1122,10 @@ class _Parser:
             st = f.stmts[i]
             kw = st.kw
             canon = _DOT.get(kw)
+            if canon == ".if" and not self.sp:
+                self.d_if(st)
+                i += 1
+                continue
             if canon in (".if", ".data", ".enddata") and kw not in (".if", ".data"):
                 self.err(st.origin, "%s without %s" % (kw, ".data" if canon != ".if" else ".if"))
                 i += 1
@@ -1119,6 +1158,18 @@ class _Parser:
                 self.statement(st, f, base if f.path else self.origin_dir(st.origin), section)
             i += 1
 
+    def d_if(self, st: _Stmt) -> None:
+        """.if / .elseif / .else / .endif: a mark among the scope's items; pass 2b builds the Cond."""
+        sc = self.scope
+        if st.kw == ".if":
+            sc.cond_depth += 1
+        elif sc.cond_depth == 0:
+            self.err(st.origin, "%s without .if" % st.kw)
+            return
+        elif st.kw == ".endif":
+            sc.cond_depth -= 1
+        sc.items.append(_CondMark(st.kw, st))
+
     def skip_to(self, f: _File, i: int, end: int, closers: Tuple[str, ...],
                 openers: Tuple[str, ...]) -> int:
         depth = 0
@@ -1141,6 +1192,15 @@ class _Parser:
             self.scope.items.append(st)
             return
         canon = _DOT.get(kw)
+        if self.scope.cond_depth and canon in (".ends", ".subckt"):
+            self.err(st.origin, "%s inside .if: the .if of %s has no .endif"
+                     % (kw, "the top level" if self.scope is self.top else ".subckt " + self.scope.name))
+            for _ in range(self.scope.cond_depth):      # close them, so that the elements pass sees pairs
+                self.scope.items.append(_CondMark(".endif", st))
+            self.scope.cond_depth = 0
+        elif self.scope.cond_depth:
+            self.err(st.origin, "%s inside .if is not supported: only element lines may be conditional" % kw)
+            return
         if self.sp and canon not in (".subckt", ".ends", ".param", ".model", ".inc", ".lib", ".endl",
                                      ".data", ".enddata", ".if", ".alter"):
             # spectre.py reads every other dot statement from Fragment.controls (§4.3's table)
@@ -1909,7 +1969,12 @@ class _Parser:
     # =========================================================================
 
     def elements(self, scope: _Scope) -> None:
+        # open .if blocks, innermost last: [the Cond, the branch being filled, its element names, .else seen]
+        stack: List[list] = []
         for it in scope.items:
+            if isinstance(it, _CondMark):
+                self.cond_mark(scope, it, stack)
+                continue
             if isinstance(it, _Scope):
                 if scope.subckts.get(it.name) is it:
                     scope.out.append(it)
@@ -1930,12 +1995,65 @@ class _Parser:
                 continue
             if inst is None:
                 continue
-            if inst.name in scope.insts:
+            if stack:
+                _, body, names, _ = stack[-1]
+                if inst.kind not in _COND_KINDS:
+                    self.fail(scope, it.origin, "%s inside .if is not supported: a source or a controlled "
+                              "source cannot be conditional (N, X, M, D, Q, J, R, C and L elements can)"
+                              % inst.name)
+                    continue
+                if inst.name in names or inst.name in scope.insts:
+                    self.fail(scope, it.origin, "element %s is defined twice: %s"
+                              % (inst.name, "in one branch of .if" if inst.name in names
+                                 else "%s and %s" % (scope.insts[inst.name].origin, it.origin)))
+                    continue
+                names.add(inst.name)
+                scope.cond_names.add(inst.name)
+                body.append(inst)
+                continue
+            if inst.name in scope.insts or inst.name in scope.cond_names:
                 self.fail(scope, it.origin, "element %s is defined twice: %s and %s"
-                          % (inst.name, scope.insts[inst.name].origin, it.origin))
+                          % (inst.name, scope.insts[inst.name].origin if inst.name in scope.insts
+                             else "inside .if", it.origin))
                 continue
             scope.insts[inst.name] = inst
             scope.out.append(inst)
+        if stack:                                   # a file that ends inside .if
+            self.fail(scope, stack[-1][0].origin, ".if has no .endif")
+
+    def cond_mark(self, scope: _Scope, mark: _CondMark, stack: List[list]) -> None:
+        """Open, continue or close a Cond for one .if / .elseif / .else / .endif."""
+        st = mark.stmt
+        kw = mark.kw
+        if kw in (".if", ".elseif"):
+            text = st.text[len(kw):].strip()
+            try:
+                self.cur_origin = st.origin
+                if not text:
+                    raise _Defer("has no condition")
+                test: Expr = self.expr(text, scope, "value")
+            except (_Defer, _LexError) as exc:
+                self.fail(scope, st.origin, "%s: %s" % (kw, exc))
+                test = Num(0.0)
+        if kw == ".if":
+            body: List[object] = []
+            c = Cond([(test, body)], [], st.origin)
+            (stack[-1][1] if stack else scope.out).append(c)
+            stack.append([c, body, set(), False])
+            return
+        if not stack:                               # d_if has reported it
+            return
+        top = stack[-1]
+        if kw == ".endif":
+            stack.pop()
+        elif top[3]:
+            self.fail(scope, st.origin, "%s after .else" % kw)
+        elif kw == ".elseif":
+            body = []
+            top[0].branches.append((test, body))
+            top[1], top[2] = body, set()
+        else:
+            top[1], top[2], top[3] = top[0].default, set(), True
 
     def element(self, scope: _Scope, st: _Stmt) -> Optional[Instance]:
         fields = st.fields()
@@ -1950,7 +2068,7 @@ class _Parser:
         handler = {"r": self.e_rcl, "c": self.e_rcl, "l": self.e_rcl, "k": self.e_k,
                    "v": self.e_vi, "i": self.e_vi, "e": self.e_eg, "g": self.e_eg,
                    "f": self.e_fh, "h": self.e_fh, "d": self.e_d, "q": self.e_q, "j": self.e_j,
-                   "m": self.e_m, "x": self.e_x}.get(letter)
+                   "m": self.e_m, "x": self.e_x, "n": self.e_n}.get(letter)
         if handler is None:
             raise _Defer("%s: element type %s is not supported" % (orig, letter.upper()))
         return handler(scope, st, name, orig, fields[1:])
@@ -2580,6 +2698,26 @@ class _Parser:
         if found is not None and found[0] == "bad":
             raise _Defer("%s: model %s is left out: %s" % (orig, master_text, found[1]))
         raise _Defer("%s: subckt %s not found" % (orig, master_text))
+
+    def e_n(self, scope, st, name, orig, fields):
+        """An N element: a Verilog-A device, by a .hdl module or a .model card of one."""
+        bare = [f[1] for f in fields if _bare(f)]
+        master = self.fold(bare[-1]) if bare else ""
+        if master and self.find_subckt(scope, master) is not None:
+            raise _Defer("%s: %s is a subckt; an N element names a Verilog-A module or a .model card "
+                         "of one (an X element instantiates a subckt)" % (orig, bare[-1]))
+        try:
+            inst = self.e_x(scope, st, name, orig, fields)
+        except _Defer as exc:
+            text = str(exc)
+            if text.endswith("not found") and bare:
+                raise _Defer("%s: Verilog-A model %s not found: an N element needs a .hdl module of that "
+                             "name, or a .model card of one" % (orig, bare[-1]))
+            raise _Defer(text.replace("needs nodes and a subckt name", "needs nodes and a Verilog-A model"))
+        if inst.kind != "y":                        # a subckt of another region (the Spectre resolver)
+            raise _Defer("%s: %s is a subckt; an N element names a Verilog-A module or a .model card "
+                         "of one" % (orig, bare[-1]))
+        return inst
 
     # =========================================================================
     # Pass 2c: leave out subckts that cannot be simulated

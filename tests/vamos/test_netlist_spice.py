@@ -246,7 +246,6 @@ class TestFiles(_Base):
 
     def test_unsupported_dot_commands(self):
         self.fails("* t\n.alter\nr1 a 0 1\n", ".alter is not supported")
-        self.fails("* t\n.if (a == 1)\nr1 a 0 1\n.endif\n", ".if is not supported")
         self.fails("* t\n.connect a b\n", ".connect is not supported")
         self.fails("* t\n.frobnicate\n", "unsupported dot-command .frobnicate")
         self.fails("* t\n.data d1\na b\n.enddata\n", ".data is not supported")
@@ -1052,6 +1051,145 @@ class TestSky130(_Base):
                          "sky130_fd_pr__special_pfet_latch")
         self.assertEqual(by_name(nl.instances(), "xm1").nodes, ["d", "g", "0", "0"])
 
+
+
+# =============================================================================
+# Conditional elements (.if) and N elements
+# =============================================================================
+
+VA_RES = """\
+`include "disciplines.vams"
+module VaRes(a, b);
+    inout a, b;
+    electrical a, b;
+    parameter real r = 1000.0 from (0:inf);
+    analog I(a, b) <+ V(a, b) / r;
+endmodule
+"""
+
+
+class TestConditionalElements(_Base):
+    """.if / .elseif / .else / .endif around element lines become an ir.Cond."""
+
+    DECK = (
+        "* t\n.param top=1\n"
+        ".subckt cell a b sel=1 n=2\n"
+        ".if (sel == 1)\n"
+        "r1 a b 1k\n"
+        ".elseif (sel == 2 && n > 1)\n"
+        "r1 a b 2k\n"
+        "c1 a b 1p\n"
+        ".else\n"
+        ".if (floor(n/2+0.501)*2 != n)\n"
+        "r1 a b 3k\n"
+        ".else\n"
+        "r1 a b 4k\n"
+        ".endif\n"
+        ".endif\n"
+        "r9 a 0 1meg\n"
+        ".ends\n"
+        "x1 p q cell sel=2\n"
+        "v1 p 0 1\nr2 q 0 1k\n")
+
+    def test_structure(self):
+        nl = self.parse(self.DECK)
+        body = nl.subckts()["cell"].body
+        conds = [it for it in body if isinstance(it, ir.Cond)]
+        self.assertEqual(len(conds), 1)
+        c = conds[0]
+        self.assertEqual(len(c.branches), 2)
+        (t1, b1), (t2, b2) = c.branches
+        self.assertEqual((t1.op, t1.left, t1.right), ("==", Name("sel"), Num(1.0)))
+        self.assertEqual(t2.op, "&&")
+        self.assertEqual([(i.name, i.kind) for i in b1], [("r1", "r")])
+        self.assertEqual([(i.name, i.kind) for i in b2], [("r1", "r"), ("c1", "c")])
+        # the else branch holds the nested .if, whose two branches both define r1
+        self.assertEqual(len(c.default), 1)
+        inner = c.default[0]
+        self.assertIsInstance(inner, ir.Cond)
+        self.assertEqual([i.value for i in inner.branches[0][1]], [Num(3000.0)])
+        self.assertEqual([i.value for i in inner.default], [Num(4000.0)])
+        # the unconditional element follows the Cond, and the same r1 appears four times in all
+        self.assertEqual([getattr(it, "name", None) for it in body if isinstance(it, ir.Instance)], ["r9"])
+        names = [it.name for it in ir.flat_items(body) if isinstance(it, ir.Instance)]
+        self.assertEqual(names, ["r1", "r1", "c1", "r1", "r1", "r9"])
+
+    def test_at_top_level(self):
+        nl = self.parse("* t\n.param big=0\n.if (big)\nr1 a 0 1k\n.else\nr1 a 0 2k\n.endif\nv1 a 0 1\n")
+        c = next(it for it in nl.body if isinstance(it, ir.Cond))
+        self.assertEqual([i.value for i in c.branches[0][1]] + [i.value for i in c.default],
+                         [Num(1000.0), Num(2000.0)])
+
+    def test_pairing_errors(self):
+        self.fails("* t\n.else\nr1 a 0 1\n", ".else without .if")
+        self.fails("* t\n.endif\nr1 a 0 1\n", ".endif without .if")
+        self.fails("* t\n.elseif (1)\nr1 a 0 1\n", ".elseif without .if")
+        self.fails("* t\nv1 a 0 1\n.if (1)\nr1 a 0 1\n", ".if has no .endif")
+        self.fails("* t\n.if (1)\nr1 a 0 1\n.else\nr1 a 0 2\n.elseif (0)\nr1 a 0 3\n.endif\nv1 a 0 1\n",
+                   ".elseif after .else")
+        self.fails("* t\n.if (1)\nr1 a 0 1\n.else\nr1 a 0 2\n.else\nr1 a 0 3\n.endif\nv1 a 0 1\n",
+                   ".else after .else")
+        self.fails("* t\n.subckt s a\n.if (1)\nr1 a 0 1\n.ends\nx1 n s\nv1 n 0 1\n",
+                   ".ends inside .if: the .if of .subckt s has no .endif")
+        self.fails("* t\n.if\nr1 a 0 1\n.endif\nv1 a 0 1\n", ".if: has no condition")
+
+    def test_only_elements_no_sources(self):
+        self.fails("* t\n.if (1)\n.param p=1\nr1 a 0 1\n.endif\nv1 a 0 1\n",
+                   ".param inside .if is not supported: only element lines may be conditional")
+        self.fails("* t\n.if (1)\n.model d1 d\n.endif\nv1 a 0 1\nr1 a 0 1\n", ".model inside .if is not supported")
+        self.fails("* t\n.if (1)\nv2 b 0 1\n.endif\nv1 a 0 1\nr1 a b 1\n",
+                   "v2 inside .if is not supported: a source or a controlled source cannot be conditional")
+        self.fails("* t\n.if (1)\ne2 b 0 a 0 1\n.endif\nv1 a 0 1\nr1 a b 1\n", "e2 inside .if is not supported")
+
+    def test_names(self):
+        # one name in two branches is what a wrapper writes; twice in one branch, or again outside, is not
+        self.fails("* t\n.if (1)\nr1 a 0 1\nr1 a 0 2\n.endif\nv1 a 0 1\n",
+                   "element r1 is defined twice: in one branch of .if")
+        self.fails("* t\n.if (1)\nr1 a 0 1\n.endif\nr1 a 0 2\nv1 a 0 1\n", "element r1 is defined twice: inside .if")
+        self.fails("* t\nr1 a 0 2\n.if (1)\nr1 a 0 1\n.endif\nv1 a 0 1\n", "element r1 is defined twice")
+
+    def test_conditional_instance_of_a_subckt(self):
+        nl = self.parse("* t\n.param k=1\n.subckt s a\nr1 a 0 1\n.ends\n.subckt t a\nr1 a 0 2\n.ends\n"
+                        ".if (k)\nx1 n s\n.else\nx1 n t\n.endif\nv1 n 0 1\n")
+        c = next(it for it in nl.body if isinstance(it, ir.Cond))
+        self.assertEqual([c.branches[0][1][0].master, c.default[0].master], ["s", "t"])
+        self.assertEqual(sorted(nl.subckts()), ["s", "t"])
+
+
+class TestNElement(_Base):
+    """An N element is a Verilog-A device, as ngspice writes one."""
+
+    def test_card_and_module(self):
+        self.write("vares.va", VA_RES)
+        nl = self.parse('* t\n.hdl "vares.va"\n.model rcard VaRes r=3k\n'
+                        "n1 a b rcard\nn2 b 0 rcard r=1k\nn3 b 0 VaRes r=5k\nv1 a 0 1\n")
+        got = {i.name: i for i in nl.instances()}
+        for name, r in (("n1", 3000.0), ("n2", 1000.0), ("n3", 5000.0)):
+            self.assertEqual((got[name].kind, got[name].master, got[name].params["r"]), ("y", "VaRes", Num(r)), name)
+        self.assertEqual(got["n1"].nodes, ["a", "b"])
+
+    def test_inside_a_conditional_in_a_wrapper(self):
+        # the shape of a PDK device wrapper for ngspice: the card inside the subckt, picked by .if
+        self.write("vares.va", VA_RES)
+        nl = self.parse('* t\n.hdl "vares.va"\n'
+                        ".subckt wrap a b big=0 w=1\n"
+                        ".model rc VaRes r='1k*w'\n"
+                        ".if (big == 0)\nNdev a b rc\n.else\nNdev a b rc r=9k\n.endif\n"
+                        ".ends\n"
+                        "x1 p 0 wrap w=2\nx2 p 0 wrap big=1\nv1 p 0 1\n")
+        c = next(it for it in nl.subckts()["wrap"].body if isinstance(it, ir.Cond))
+        small, big = c.branches[0][1][0], c.default[0]
+        self.assertEqual((small.name, small.kind, small.master), ("ndev", "y", "VaRes"))
+        self.assertEqual(big.params["r"], Num(9000.0))
+        self.assertIsInstance(small.params["r"], Binary)        # the card's own value, in the wrapper's w
+
+    def test_errors(self):
+        self.write("vares.va", VA_RES)
+        self.fails('* t\n.hdl "vares.va"\nn1 a 0 nocard\nv1 a 0 1\n',
+                   "n1: Verilog-A model nocard not found: an N element needs a .hdl module of that name")
+        self.fails("* t\n.subckt s a b\nr1 a b 1\n.ends\nn1 a 0 s\nv1 a 0 1\n",
+                   "n1: s is a subckt; an N element names a Verilog-A module or a .model card of one")
+        self.fails("* t\nn1\nv1 a 0 1\nr1 a 0 1\n", "n1")
 
 if __name__ == "__main__":
     unittest.main()
