@@ -1,4 +1,4 @@
-"""End-to-end vcs-ams tests: Verilog-A models as PDKs ship them (VACASK).
+"""End-to-end vcs-ams tests: Verilog-A models as PDKs ship them.
 
 A model split over several files, `include`d by relative names, and a module
 whose name has capitals, as PSP 103 is in the IHP SG13G2 PDK (`module PSP103VA`,
@@ -10,7 +10,8 @@ compiled module is only known in lower case ("Device 'PSP103VA' not found").
 The last two classes are a PDK's device wrappers as ngspice reads them: a
 .subckt that holds the model card and picks one of several N device lines
 with .if on its own parameters (IHP SG13G2's sg13_lv_nmos), and plain
-elements under .if on both engines.
+elements under .if on both engines.  Last, a module with one name for Xyce
+and another elsewhere (`ifdef __XYCE__), read as one module on both engines.
 
 Run (WSL):  python3 -m unittest -v test_ams_e2e_vamodel   (from tests/vamos)
 """
@@ -240,6 +241,111 @@ class TestE2ECondElementsVacask(_CondElements, AmsCase):
 @needs_ams
 class TestE2ECondElementsXyce(_CondElements, AmsCase):
     ENGINE = "xyce"
+
+# A module that has one name for Xyce and another elsewhere, as IHP SG13G2's PSP 103 has (PSP103_VA under
+# __XYCE__, which Xyce's own build of a module defines, PSP103VA without).  vamos reads one text for both
+# engines, the one without the macro; from PyMS 1.1.13 on, which defines the macro by itself, the Xyce run
+# asks for that text (engines.pyms_portable_defines).  The Xyce form is 9k: taken, o would be 0.25.
+TWO_VA = """\
+`include "disciplines.vams"
+`ifdef __XYCE__
+module tworx(a, b);
+`define TWOR_R 9000.0
+`else
+module twor(a, b);
+`define TWOR_R 1000.0
+`endif
+    inout a, b;
+    electrical a, b;
+    analog I(a, b) <+ V(a, b) / `TWOR_R;
+endmodule
+"""
+
+TWO_CELL = """\
+* a Verilog-A resistor whose module name depends on __XYCE__
+.hdl "va/twor.va"
+.subckt tdiv in out
+e1 buf 0 in 0 1
+* 1k over 3k: out = 0.75 in
+xr1 buf out twor
+r2 out 0 3k
+.ends
+.tran 1n 200n
+"""
+
+TWO_TB = """\
+`timescale 1ns/1ps
+module tb;
+  reg clk = 0;
+  wire o;
+  always #50 clk = ~clk;
+  tdiv u1 (.in(clk), .out(o));
+  always @(o) $display("%0t o=%b", $time, o);
+  initial #200 $finish;
+endmodule
+"""
+
+TWO_FILES = {"tb.sv": TWO_TB, "vcsAD.init": INIT, "analog/cell.sp": TWO_CELL, "analog/va/twor.va": TWO_VA}
+
+
+class _TwoNames:
+    ENGINE = ""
+
+    def setUp(self):
+        super().setUp()
+        if self.ENGINE not in self.engines():
+            self.skipTest("%s not available" % self.ENGINE)
+
+    def test_the_portable_module_on_this_engine(self):
+        d = self.case("twonames", TWO_FILES)
+        self.compile(d, "-sverilog", "tb.sv", engine=self.ENGINE)
+        self.simv(d)
+        self.assertAlmostEqual(self.raw(d).at("n_u1_out", 95e-9), 1.8 * 0.75, delta=0.01)
+
+
+@needs_ams
+class TestE2ETwoNamesVacask(_TwoNames, AmsCase):
+    ENGINE = "vacask"
+
+
+@needs_ams
+class TestE2ETwoNamesXyce(_TwoNames, AmsCase):
+    ENGINE = "xyce"
+
+
+class TestPymsPortableDefines(unittest.TestCase):
+    """engines.pyms_portable_defines: the -U__XYCE__ word, by the version of the PyMS the run uses."""
+
+    def _pyms(self, version):
+        import tempfile
+        d = tempfile.mkdtemp(prefix="vamos-pyms-")
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        os.makedirs(os.path.join(d, "vae"))
+        open(os.path.join(d, "vae", "xyce_device_gen.py"), "w").close()
+        with open(os.path.join(d, "vae", "__init__.py"), "w") as f:
+            f.write("__version__ = '%s'\n" % version)
+        return d
+
+    def test_by_version(self):
+        from vamos.ams import engines
+        new, old = self._pyms("1.1.13"), self._pyms("1.1.12")
+        self.assertEqual(engines.pyms_portable_defines({"PYMS_DIR": new, "PYMS_DEFINES": ""}), "-U__XYCE__")
+        # an older PyMS never defined the macro and refuses the word
+        self.assertIsNone(engines.pyms_portable_defines({"PYMS_DIR": old, "PYMS_DEFINES": ""}))
+        # ahead of the variable's own words, which may define it again
+        self.assertEqual(engines.pyms_portable_defines({"PYMS_DIR": new, "PYMS_DEFINES": "A=1 B"}),
+                         "-U__XYCE__ A=1 B")
+        # the variable already speaks of the macro: left alone
+        for own in ("__XYCE__", "-U__XYCE__", "A __XYCE__=1"):
+            self.assertIsNone(engines.pyms_portable_defines({"PYMS_DIR": new, "PYMS_DEFINES": own}), own)
+
+    def test_in_the_environment_of_a_xyce_run(self):
+        from vamos.ams import engines
+        new = self._pyms("1.2.0")
+        env = engines.env_for("xyce", None, {"PYMS_DIR": new, "PYMS_DEFINES": "A=1"})
+        self.assertEqual(env["PYMS_DEFINES"], "-U__XYCE__ A=1")
+        self.assertNotIn("PYMS_DEFINES", engines.env_for("vacask", None, {"PYMS_DIR": new}))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 from typing import Dict, List, Optional, Tuple
 
 ENGINES = ("vacask", "xyce")
@@ -166,11 +167,78 @@ def env_for(engine: str, nvc_libdir: Optional[str] = None,
             env["SIM_OPENVAF"] = ov
     elif engine == "xyce":
         dirs += xyce_libs()
+        defs = pyms_portable_defines(env)
+        if defs is not None:
+            env["PYMS_DEFINES"] = defs
     else:
         raise ValueError("unknown analog engine %r" % (engine,))
     old = os.environ.get("LD_LIBRARY_PATH", "")
     env["LD_LIBRARY_PATH"] = os.pathsep.join(dirs + ([old] if old else []))
     return env
+
+
+# PyMS 1.1.13 defines __XYCE__ by itself, as Xyce's own build of a module does (Xyce utils/PyMS BUGS.md B32).
+PYMS_DEFINES_XYCE_MACRO = (1, 1, 13)
+PYMS_UNDEF_XYCE = "-U__XYCE__"
+
+
+_PYMS_VERSION = re.compile(r"""^__version__\s*=\s*['"]([0-9][0-9A-Za-z.+-]*)['"]""", re.M)
+
+
+def _text(path: str) -> Optional[str]:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def pyms_dir(env: Optional[Dict[str, str]] = None) -> str:
+    """The PyMS directory the Xyce run uses, found as N_DEV_PyMS.C's find_device_gen finds vae/xyce_device_gen.py:
+    $PYMS_DIR, $XYCE_PREFIX/share/xyce/PyMS (XYCE_PREFIX by default /usr/local), then the source trees; "" when there
+    is none (Xyce then fails the .hdl line itself)."""
+    env = os.environ if env is None else env           # type: ignore[assignment]
+    cands = []
+    if env.get("PYMS_DIR"):
+        cands.append(env["PYMS_DIR"])
+    cands.append(os.path.join(env.get("XYCE_PREFIX") or "/usr/local", "share", "xyce", "PyMS"))
+    cands.extend(("/usr/local/src/xyce/utils/PyMS", "/usr/local/src/Xyce-8/xyce/utils/PyMS"))
+    for d in cands:
+        if os.path.isfile(os.path.join(d, "vae", "xyce_device_gen.py")):
+            return d
+    return ""
+
+
+def pyms_version(path: str) -> Optional[Tuple[int, ...]]:
+    """The version of the PyMS in directory path: vae/__init__.py's __version__, else its VERSION file, as a tuple
+    of its leading numbers; None when it states none (PyMS before 1.1.0)."""
+    text = _text(os.path.join(path, "vae", "__init__.py")) or ""
+    m = _PYMS_VERSION.search(text)
+    got = m.group(1) if m is not None else (_text(os.path.join(path, "VERSION")) or "").strip()
+    nums = re.match(r"^(\d+(?:\.\d+)*)", got)
+    return tuple(int(x) for x in nums.group(1).split(".")) if nums is not None else None
+
+
+def pyms_portable_defines(env: Dict[str, str]) -> Optional[str]:
+    """The PYMS_DEFINES of a Xyce run of vamos, or None to leave the variable alone.  vamos reads Verilog-A itself
+    (netlist/spice.py va_modules: module names, ports, parameters), one text for both engines, without the
+    macro __XYCE__; a source that names its module under it (IHP SG13G2's PSP 103: PSP103_VA for Xyce, PSP103VA
+    elsewhere) would be one module to vamos and another to PyMS from 1.1.13 on.  So the run asks PyMS for the same
+    text: the word -U__XYCE__ ahead of the variable's own words.  Left alone when the PyMS the run uses (found
+    as Xyce finds it, in env over the process environment) is older (it never defined the macro and refuses the
+    word) or not found, and when the variable already says something about the macro.  A -va,define __XYCE__ of
+    the spectre personality comes after (run_xyce.pyms_defines_env) and defines it again, for vamos's reading as
+    for PyMS's."""
+    look = dict(os.environ)
+    look.update(env)
+    d = pyms_dir(look)
+    got = pyms_version(d) if d else None
+    if got is None or got < PYMS_DEFINES_XYCE_MACRO:
+        return None
+    old = look.get("PYMS_DEFINES", "").strip()
+    if "__XYCE__" in old:
+        return None
+    return (PYMS_UNDEF_XYCE + " " + old).strip()
 
 
 def choose_engine(opts: dict, configured: Optional[str] = None) -> str:

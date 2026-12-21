@@ -1309,7 +1309,16 @@ strictly increasing), so VACASK and Xyce see the same waveform.
   instances; Xyce compiles them (PyMS) at parse time, so the smoke check and every run pay that compile. A
   Verilog-A instance's parameters split by kind (FIX2E8, PyMS >= 1.1.0): the module's `(* type="instance" *)`
   ones on the Y line, the others on a card of the instance (`.model <name>__va <module> ...`); refused when
-  vamos could not read the module's declarations, and an instance that needs a multiplier is refused. The gated conductance is the B source `bg_<n> <n>_d <n> I={V(<n>_e)*(V(<n>_d)-V(<n>))/rr}`
+  vamos could not read the module's declarations, and an instance that needs a multiplier is refused.
+  vamos reads a module's name, ports and parameters itself, one text for both engines, without the macro
+  `__XYCE__`. PyMS from 1.1.13 on defines that macro by itself, as Xyce's own build of a module does, and a
+  source may name its module under it (IHP SG13G2's PSP 103: `PSP103_VA` for Xyce, `PSP103VA` elsewhere); so
+  every Xyce run of vamos asks PyMS for the same text with the word `-U__XYCE__` ahead of `PYMS_DEFINES`
+  (`engines.pyms_portable_defines`; not for an older PyMS, which refuses the word, and not when the variable
+  already names the macro). A `-va,define __XYCE__` of the spectre personality defines it again for both.
+  A card's `level=` is left out with a note: on a `.model` line it is Xyce's own device level whatever the
+  type, so it never reaches the module, and a card `PSP103VA level=103.6` (PSP's `LEVEL`, as IHP SG13G2's
+  ngspice cards set it) names a level of that device that does not exist ("no valid model card found"). The gated conductance is the B source `bg_<n> <n>_d <n> I={V(<n>_e)*(V(<n>_d)-V(<n>))/rr}`
   (§4.7).
 - A code source prints as `<inst> <p> <n> PWL FILE "<code_uri>"`.
 - Output: `.print tran format=raw file=vamos_tran.raw <probes>` (`v(*)` when there are none) – a

@@ -384,6 +384,11 @@ class _Deck:
             self.once_seen.add((origin, msg))
             self.err(origin, msg)
 
+    def once_note(self, origin: str, msg: str) -> None:
+        if (origin, msg) not in self.once_seen:
+            self.once_seen.add((origin, msg))
+            self.notes.append(note(origin, msg))
+
     def add(self, notes: Sequence[Note]) -> None:
         """Card notes, once per message (bins of one base share theirs, tables.card_label)."""
         seen = {(n.severity, n.message) for n in self.notes}
@@ -1529,6 +1534,16 @@ class _Deck:
                      "instance line only (on the model card it is ignored) and a model parameter on the card only; "
                      "not supported (VACASK honours them)" % (inst.name, ", ".join(params), module, why))
             return
+
+        # level= on a .model line is Xyce's own device level, whatever the type: it never reaches the module, and a
+        # card "PSP103VA level=103.6" names level 103 of that device, which does not exist ("Model is required for
+        # device YPSP103VA!... and no valid model card found").  PSP 103 declares LEVEL, a label its equations do
+        # not read, and IHP SG13G2's ngspice cards set it (the PDK's Xyce cards leave it out).  Left out, said once
+        for k in [k for k in params if k.lower() == "level" and k.lower() not in (kinds or ())]:
+            self.once_note("", "Verilog-A module %s: its model parameter %s is not passed on Xyce, where level= on a "
+                           ".model line selects Xyce's own device level; the module's default is used (VACASK passes it)"
+                           % (module, k))
+            del params[k]
 
         def text(k: str, v: Expr) -> str:
             if isinstance(v, Str) and '"' not in v.text:

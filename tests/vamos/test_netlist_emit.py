@@ -1137,6 +1137,29 @@ class TestXyceText(unittest.TestCase):
                                                r"module a2's instance parameters .*its declarations were not read"):
             xyce.render(nl)
 
+    def test_verilog_a_card_level_is_not_passed_on_xyce(self):
+        """level= on a .model line is Xyce's device level, never a module's parameter: a card of PSP 103 with
+        its LEVEL (IHP SG13G2's ngspice cards: level=103.6) names a model that does not exist ("no valid model
+        card found").  Left out on Xyce with one note, however many instances; VACASK passes it."""
+        mod = VaModule("PSP103VA", "/psp103.va", ["level", "type", "w", "l"], {}, ["w", "l"])
+        nl = Netlist(title="va card", hdl=["/psp103.va"], va_modules={"psp103va": mod})
+        nl.body = [V("v1", "d", "0", 1.0),
+                   I("n1", "y", ["d", "g", "0", "0"], master="PSP103VA",
+                     params={"level": Num(103.6), "type": Num(1.0), "w": Num(2e-6)}),
+                   I("n2", "y", ["d", "g", "0", "0"], master="PSP103VA",
+                     params={"LEVEL": Num(103.6), "type": Num(-1.0)}),
+                   R("r2", "g", "0", 1000.0)]
+        nl.analyses = tran(1e-9, 1e-8)
+        notes: list = []
+        text = xyce.render(nl, notes=notes)
+        low = text.lower()
+        self.assertIn(".model n1__va psp103va type=1.0\nypsp103va n1 d g 0 0 n1__va w=2e-06\n", low)
+        self.assertIn(".model n2__va psp103va type=-1.0\n", low)
+        self.assertNotIn("level", low)
+        said = [n.message for n in notes if "is not passed on Xyce" in n.message]
+        self.assertEqual(len(said), 2, said)                # once for each spelling
+        self.assertIn("level=103.6", vacask.render(nl))
+
     def test_names_and_case(self):
         nl = Netlist(title="names")
         nl.body = [V("v1", "A", "0", 1.0), R("r1", "a", "0", "1k")]

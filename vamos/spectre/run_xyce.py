@@ -594,33 +594,19 @@ def pyms_search_dirs(env: Optional[Dict[str, str]] = None) -> List[str]:
 # value parameter alone, dropping $temperature, other parameters and factors silently), and applies an instance
 # parameter given on a .model card (A25: E108)
 PYMS_MIN_VERSION = (1, 1, 9)
-_PYMS_VERSION = re.compile(r"""^__version__\s*=\s*['"]([0-9][0-9A-Za-z.+-]*)['"]""", re.M)
 
 
 def pyms_dir(env: Optional[Dict[str, str]] = None) -> str:
-    """The PyMS directory the Xyce run uses, found as N_DEV_PyMS.C's find_device_gen finds vae/xyce_device_gen.py:
-    $PYMS_DIR, $XYCE_PREFIX/share/xyce/PyMS (XYCE_PREFIX by default /usr/local), then the source trees; "" when there
-    is none (Xyce then fails the .hdl line itself)."""
-    env = os.environ if env is None else env           # type: ignore[assignment]
-    cands = []
-    if env.get("PYMS_DIR"):
-        cands.append(env["PYMS_DIR"])
-    cands.append(os.path.join(env.get("XYCE_PREFIX") or "/usr/local", "share", "xyce", "PyMS"))
-    cands.extend(("/usr/local/src/xyce/utils/PyMS", "/usr/local/src/Xyce-8/xyce/utils/PyMS"))
-    for d in cands:
-        if os.path.isfile(os.path.join(d, "vae", "xyce_device_gen.py")):
-            return d
-    return ""
+    """The PyMS directory the Xyce run uses, "" when there is none: engines.pyms_dir (it is where the engines
+    live; this name stays for the callers of this module)."""
+    from vamos.ams import engines
+    return engines.pyms_dir(env)
 
 
 def pyms_version(path: str) -> Optional[Tuple[int, ...]]:
-    """The version of the PyMS in directory path: vae/__init__.py's __version__, else its VERSION file, as a tuple
-    of its leading numbers; None when it states none (PyMS before 1.1.0)."""
-    text = _read(os.path.join(path, "vae", "__init__.py")) or ""
-    m = _PYMS_VERSION.search(text)
-    got = m.group(1) if m is not None else (_read(os.path.join(path, "VERSION")) or "").strip()
-    nums = re.match(r"^(\d+(?:\.\d+)*)", got)
-    return tuple(int(x) for x in nums.group(1).split(".")) if nums is not None else None
+    """The version of the PyMS in directory path, None when it states none: engines.pyms_version."""
+    from vamos.ams import engines
+    return engines.pyms_version(path)
 
 
 def pyms_version_problem(env: Optional[Dict[str, str]] = None) -> Optional[str]:
