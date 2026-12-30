@@ -1718,7 +1718,10 @@ class _Deck:
             lines.append(".op")
         else:
             lines.append(self.tran())
-            lines.append(".print tran format=raw file=%s %s" % (RAW, " ".join(self.prints() or ["v(*)"])))
+            prints = self.prints() or ["v(*)"]       # (always rendered: its errors stay)
+            a = self.nl.tran()
+            if not (a is not None and a.args.get("nowaves")):    # --vamos-no-analog-waves
+                lines.append(".print tran format=raw file=%s %s" % (RAW, " ".join(prints)))
         lines.append(".end")
         return lines
 

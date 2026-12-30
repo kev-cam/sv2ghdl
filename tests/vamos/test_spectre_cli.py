@@ -251,6 +251,8 @@ VCS_OPTIONS_HELP = """\
                                    compile]
   --vamos-no-deck-check            skip the compile-time operating-point check of the deck [AMS
                                    compile]
+  --vamos-no-analog-waves          the analog engine writes no waveform file (no <prefix>.raw)
+                                   [AMS compile]
   --vamos-keep                     keep the AMS per-run directory [./simv, or a compile with -R]
   --vamos-psf-names=modern|legacy  the PSF file names: modern (Spectre 23.1: n.tran.tran,
                                    s-00i_c.<ext> and sweep parents) or legacy (Spectre 5.x:
@@ -279,7 +281,8 @@ class TestHelpTexts(unittest.TestCase):
                                  "--vamos-licenses", "--vamos-version", "--vamos-analog=vacask|xyce",
                                  "--vamos-keep", "--vamos-psf-names=modern|legacy"])
         for absent in ("--vamos-analog-stop", "--vamos-analog-maxstep", "--vamos-parhier",
-                       "--vamos-no-deck-check", "--vamos-daidir", "--vamos-append-log"):
+                       "--vamos-no-deck-check", "--vamos-no-analog-waves", "--vamos-daidir",
+                       "--vamos-append-log"):
             self.assertNotIn(absent, h)
         flat = squash(h)
         self.assertIn("the analog engine (default vacask; also VAMOS_ANALOG) [AMS compile, spectre]", flat)

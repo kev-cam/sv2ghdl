@@ -1768,6 +1768,8 @@ class _Deck:
             out.append("ic=" + ic)
         if nodeset:
             out.append("nodeset=" + nodeset)
+        if args.get("nowaves"):                      # ams/deck.py, --vamos-no-analog-waves
+            out.append("write=0")
         return "tran " + " ".join(out)
 
     def pairs(self, d: Dict[str, float], what: str) -> str:

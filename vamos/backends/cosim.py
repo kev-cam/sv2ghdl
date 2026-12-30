@@ -570,6 +570,11 @@ def _publish(rec: dict, deck: str, engine: str, stop: float, run_fs: int, state:
     # The engines write no point before the .tran start (TSTART), and none at all for a
     # stop at t=0 on Xyce: no output is then not a failure.
     quiet_end = state.stop_at_zero or want <= start * (1 + 1e-9) + 2e-15
+    if not rec.get("waves", True) and not os.path.isfile(raw):
+        # compiled with --vamos-no-analog-waves: the engine was told to write none, so
+        # there is no last point to compare with the stop time
+        con.err("vamos: note: no analog waveform file (compiled with --vamos-no-analog-waves)")
+        return True
     last = None
     if os.path.isfile(raw):
         try:

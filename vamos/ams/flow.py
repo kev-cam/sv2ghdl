@@ -339,6 +339,7 @@ def compile(job: Job, be: NvcBackend, con: Console, opts: dict) -> Tuple[str, fl
     job.ams = {"version": layout.RECORD_VERSION, "engine": engine,
                "deck": layout.rel(daidir, dres.path), "boundary": layout.rel(daidir, em.boundary_path),
                "analysis": dres.analysis, "raw": layout.RAW, "stop": dres.stop,
+               "waves": not opts.get("no_analog_waves"),
                "start": dres.start, "stop_synthesized": dres.stop_synthesized,
                "out_prefix": cfg.choose.out_prefix or layout.DEFAULT_PREFIX,
                "osdi": [layout.rel(daidir, p) for p in dres.osdi], "abi": layout.ABI}

@@ -572,7 +572,7 @@ stop such a run with SIGTERM (`kill <pid>`): the same note says `(SIGTERM)`, and
 
 | path | contents |
 |---|---|
-| `vamos_ams.raw` | the analog waveforms as a SPICE rawfile, written in the directory where `./simv` runs. `choose ... -o <prefix>` names it `<prefix>.raw` (relative paths allowed) |
+| `vamos_ams.raw` | the analog waveforms as a SPICE rawfile, written in the directory where `./simv` runs. `choose ... -o <prefix>` names it `<prefix>.raw` (relative paths allowed). Not written when the compile had `--vamos-no-analog-waves` |
 | `simv.msv/interface_element.rpt` | the interface-element (IE) report, below |
 | `simv.daidir/ams/deck/vamos.sim` (VACASK) or `vamos.cir` (Xyce) | the flattened deck that runs: your netlist plus the bridges. Node names in the rawfile are the ones in this deck |
 | `simv.daidir/ams/` | also `pp.v` (the preprocessed Verilog), `cut.vhd`, `vamos.boundary` (the bridge list), `ams.json` (the plan) |
@@ -794,6 +794,7 @@ an AMS option in a digital compile, `--vamos-keep` in a compile without `-R`, a 
 | `--vamos-analog-stop=<time>` | AMS compile | end time for a netlist with no `.tran` (default 3600 s; above 9000 s it is clamped); beside a `.tran` it has no effect (a warning) |
 | `--vamos-analog-maxstep=<time>` | AMS compile | analog maximum time step; replaces the `.tran`'s (default with no `.tran`: `.option delmax`, else 10 ns); the compile notes the value used |
 | `--vamos-no-deck-check` | AMS compile | skips the compile-time check, in which the engine computes an operating point of the deck |
+| `--vamos-no-analog-waves` | AMS compile | the analog engine writes no waveform file: a run leaves no `<prefix>.raw` (and removes an older run's). For long runs whose checks are in the testbench: the rawfile holds every bridged node at every analog time point, whatever the probes name, which is a gigabyte for a few microseconds of a design with a hundred bridges at picosecond steps. The compile and `./simv` each print a note; on Xyce the engine's own line `Netlist warning: No print specified` is printed too. The probes are still checked at the compile |
 | `--vamos-parhier=local\|global` | AMS compile | `local`: a parameter defined both at top level and in a subckt takes the inner value; `global`, the default: such a collision is an error |
 | `--vamos-keep` | AMS `./simv`, or `vcs -R`; spectre | keeps the per-run directory |
 | `--vamos-psf-names=modern\|legacy` | spectre | the PSF file names: `modern` (Spectre 23.1: `n.tran.tran`, `s-00i_c.<ext>` and sweep parents) or `legacy` (Spectre 5.x: `n.tran`, `s_00i_c.<ext>`, no parents); default `modern` |

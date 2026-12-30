@@ -70,6 +70,9 @@ class TestVamosOptions(TempDir):
         self.assertEqual(chk({"strict": "0"}), ["--vamos-strict takes no value (--vamos-strict=0)"])
         self.assertEqual(chk({"banner": True}), ["--vamos-banner needs a value: --vamos-banner=<name|path|none>"])
         self.assertEqual(chk({"keep": True, "no_deck_check": True, "analog_stop": "5u", "daidir": "d"}), [])
+        self.assertEqual(chk({"no_analog_waves": True}), [])
+        self.assertEqual(chk({"no_analog_waves": "0"}),
+                         ["--vamos-no-analog-waves takes no value (--vamos-no-analog-waves=0)"])
 
     def test_every_key_the_code_reads_is_in_the_table(self):
         pat = re.compile(r"""\bopts(?:\.get\(|\[)\s*["']([a-z_]+)["']""")

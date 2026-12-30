@@ -22,6 +22,9 @@ available engine (VACASK and Xyce):
   ABI check     no nm on PATH (runs); a library directory that does not exist (an error
                 naming the directories searched and the variable to set, no footer)
   concurrency   simultaneous ./simv runs of one build in one directory all finish
+  no waves      --vamos-no-analog-waves: the same run and the same digital output, a note
+                at the compile and at the run, no rawfile (an older run's is removed), the
+                run directory removed; without the option nothing changes
 
 They need the whole stack (nvc, iverilog, VACASK and/or Xyce): Linux/WSL.
 
@@ -335,6 +338,65 @@ class TestE2ETstart(RunCase):
                         raw = self.raw(d)
                         self.assertAlmostEqual(raw.time()[0], first, delta=2e-15)
                         self.assertAlmostEqual(raw.last_time(), last, delta=2e-15)
+
+
+TB_NOWAVES = TB_HEAD + """\
+  initial #700 $finish;
+endmodule
+"""
+
+
+@needs_ams
+class TestE2ENoWaves(RunCase):
+    """--vamos-no-analog-waves: the engine writes no waveform file and the run is the same."""
+
+    def edges(self, out: str):
+        got = []
+        for ln in out.splitlines():
+            m = re.match(r"^(\d+) out=([01xz])$", ln)
+            if m:
+                got.append((int(m.group(1)), m.group(2)))
+        return got
+
+    def test_no_waves(self):
+        files = {"tb.sv": TB_NOWAVES, "rc.sp": netlist("1n 1u"), "vcsAD.init": INIT}
+        for engine in self.engines():
+            with self.subTest(engine=engine):
+                d0 = self.case("waves_%s" % engine, files)
+                c0 = self.compile(d0, "-sverilog", "tb.sv", engine=engine)
+                self.assertNotIn("no analog waveform file", c0.stdout)
+                r0 = self.simv(d0)
+                self.assertNotIn("no analog waveform file", r0.stdout)
+                self.assertAlmostEqual(self.raw(d0).last_time(), 7e-7, delta=2e-15)
+
+                d = self.case("nowaves_%s" % engine, files)
+                c = self.compile(d, "-sverilog", "tb.sv", "--vamos-no-analog-waves", engine=engine)
+                self.assertIn("no analog waveform file will be written (--vamos-no-analog-waves)",
+                              c.stdout)
+                deck = glob.glob(os.path.join(d, "simv.daidir", "ams", "deck", "vamos.*"))
+                self.assertEqual(len(deck), 1, deck)
+                with open(deck[0]) as fh:
+                    text = fh.read()
+                if engine == "vacask":
+                    self.assertRegex(text, r"(?m)^\s*analysis \S+ tran .*\bwrite=0\b")
+                else:
+                    self.assertNotRegex(text, r"(?im)^\s*\.print\b")
+                with open(os.path.join(d, RAW), "w") as fh:     # as an older run would leave
+                    fh.write("stale\n")
+                r = self.simv(d)
+                self.assertNotIn("Traceback", r.stdout)
+                self.assertIn("vamos: note: no analog waveform file (compiled with "
+                              "--vamos-no-analog-waves)", r.stdout)
+                self.assertIn("Time: 700ns\n", r.stdout)
+                self.assertFalse(os.path.exists(os.path.join(d, RAW)))
+                self.assertEqual(run_dirs(d), [])
+                # the digital side sees the same circuit: the same edges of out, each within
+                # 2 ps (the engine's own steps may differ with what it saves)
+                e0, e1 = self.edges(r0.stdout), self.edges(r.stdout)
+                self.assertGreater(len(e0), 4, r0.stdout)
+                self.assertEqual([v for _, v in e1], [v for _, v in e0], r.stdout)
+                for (t0, _), (t1, _) in zip(e0, e1):
+                    self.assertLessEqual(abs(t1 - t0), 2, "%s against %s" % (e1, e0))
 
 
 @needs_ams

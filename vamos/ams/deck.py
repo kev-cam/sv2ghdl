@@ -895,6 +895,7 @@ def _analysis(ctx: _Ctx, dk: ir.Netlist, opts: dict) -> Tuple[float, bool]:
             ctx.notes.append(note(tran.origin, ".tran: maximum time step %g s, from "
                                   "--vamos-analog-maxstep%s" % (tran.args["maxstep"], " (in place of %g s)"
                                                                 % float(old) if old else "")))
+        _no_waves(ctx, tran, opts)
         dk.analyses = [tran]
         return float(tran.args["stop"]), False
     stop_notes: List[Note] = []
@@ -913,7 +914,20 @@ def _analysis(ctx: _Ctx, dk: ir.Netlist, opts: dict) -> Tuple[float, bool]:
     dk.analyses = [ir.Analysis("tran", {"step": SYNTH_STEP, "stop": stop, "start": 0.0,
                                         "maxstep": maxstep, "uic": uic}, origin="vamos")]
     ctx.notes.append(note("", "no .tran: the run ends at $finish/$stop or at %g s" % stop))
+    _no_waves(ctx, dk.analyses[0], opts)
     return stop, True
+
+
+def _no_waves(ctx: _Ctx, tran: ir.Analysis, opts: dict) -> None:
+    """--vamos-no-analog-waves: the analysis is marked and the emitters print it so that
+    the engine writes no waveform file (VACASK `write=0`; Xyce no .print).  The saves are
+    left as they are, so that a probe naming a node the deck does not have is still an
+    error.  A long run of a deck with many bridges writes every bridged node at every time
+    point otherwise: a gigabyte for some microseconds at picosecond steps."""
+    if opts.get("no_analog_waves"):
+        tran.args["nowaves"] = True
+        ctx.notes.append(note(tran.origin, "no analog waveform file will be written "
+                              "(--vamos-no-analog-waves)"))
 
 
 def _find_subckt(name: str, bodies: Sequence[Sequence[ir.Item]], top: Dict[str, ir.Subckt]

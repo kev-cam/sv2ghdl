@@ -204,6 +204,7 @@ VAMOS_OPTIONS: Tuple[VamosOpt, ...] = (
     VamosOpt("parhier", "local|global", "ams", "local: a parameter defined at top level and in a "
              "subckt takes the inner value (default: such a collision is an error)", ("local", "global")),
     VamosOpt("no_deck_check", None, "ams", "skip the compile-time operating-point check of the deck"),
+    VamosOpt("no_analog_waves", None, "ams", "the analog engine writes no waveform file (no <prefix>.raw)"),
     VamosOpt("keep", None, "run", "keep the AMS per-run directory", (), ("spectre",)),
     VamosOpt("psf_names", "modern|legacy", "spectre", "the PSF file names: modern (Spectre 23.1: "
              "n.tran.tran, s-00i_c.<ext> and sweep parents) or legacy (Spectre 5.x: n.tran, "

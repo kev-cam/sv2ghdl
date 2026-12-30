@@ -1431,7 +1431,13 @@ stage.
   a pattern matching every node saves `v(*)`, and an unmatched pattern is the warning "probe_waveform_voltage
   P matches no node of the deck …". `probe_waveform_current` patterns match the elements the same way: V, L,
   E and H get an `i()` save, any other matched element is a warning. An `i()` of a missing element, or of one
-  with no branch current the engine can save, is still an emitter error.
+  with no branch current the engine can save, is still an emitter error. With `--vamos-no-analog-waves`
+  (`deck._no_waves`: the analysis carries `nowaves`, the note "no analog waveform file will be written
+  (--vamos-no-analog-waves)") the saves are composed and checked as always, and the emitters print the
+  analysis so that the engine writes no file: VACASK `tran ... write=0` (the `save` line stays and has no
+  effect), Xyce no `.print` line (Xyce then says "Netlist warning: No print specified"). The reason: the
+  bridged nodes are always saved, so a long run of a design with many bridges writes all of them at every
+  time point whatever the probes name (measured: 145 bridges at picosecond steps, 1 GB per microsecond).
 - **Verilog-A (VACASK):** `vamos_ie.va` and each user `.hdl` file are copied to `ams/va/<k>_<stem>.va` (`k` =
   0 for `vamos_ie`) and compiled with `openvaf-r <va> -o <osdi>` in the source's directory
   (`engines.openvaf()`; missing → "cannot find openvaf-r (set VAMOS_OPENVAF)"; one that cannot be run →
@@ -2181,6 +2187,11 @@ tools.checked_override(var, what);  tools.version_text(output)
   - Otherwise a rawfile with no points ("the analog rawfile has no points (expected output through <t> s)"),
     no rawfile ("the analog engine wrote no rawfile") and an unreadable one ("cannot read the analog rawfile:
     <why>") fail.
+  - A build compiled with `--vamos-no-analog-waves` (the record's `waves` is false; a record without the
+    key is one with waves) has no rawfile to check: simv prints the note "no analog waveform file (compiled
+    with --vamos-no-analog-waves)" and the run passes on its end line alone, so the "ends early" check is
+    not made. An older run's `<prefix>.raw` is removed at the start as for any run. Should the engine
+    write a rawfile all the same, it is checked and published as usual.
 - **Synthesised stop:** if `stop_synthesized`, simv prints "no .tran: the run ends at $finish/$stop or at <stop>
   s (+vcs+finish+N bounds it)" at the start.
 - **Cleanup:** on success, delete the files vamos knows the engines write (`*.raw`, `*__behavioral.va`,
@@ -2706,7 +2717,8 @@ harness gives every ivtest block a private work area of its own, §9).
   `--vamos-analog=vacask|xyce` (env `VAMOS_ANALOG`; another value is an error); `--vamos-analog-stop=<time>`
   (above 9000 s: clamped, warning; beside a `.tran` it has no effect, a warning from
   `vcs._check_ams_options`); `--vamos-analog-maxstep=<time>` (also replaces a parsed `.tran`'s maxstep);
-  `--vamos-parhier=local|global`; `--vamos-no-deck-check`; `--vamos-keep` (keep the per-run directory);
+  `--vamos-parhier=local|global`; `--vamos-no-deck-check`; `--vamos-no-analog-waves` (no waveform file,
+  §4.7 Saves and §6); `--vamos-keep` (keep the per-run directory);
   `--vamos-strict` (unsupported, unknown and ineffective options, and every warning of a compile, become
   errors); `--vamos-append-log` (simv: with `-l`, append; `vcs -R` uses it). Times parse with
   `numbers.parse_number`. vamos owns this namespace: `optable.VAMOS_OPTIONS` lists every key the code reads
